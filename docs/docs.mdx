@@ -1,6 +1,7 @@
 import { Table, Text } from '@mantine/core';
 import { IconCheck, IconX } from '@tabler/icons-react';
 import { InstallScript } from './components/InstallScript/InstallScript';
+import { Tutorial } from './components/Tutorial/Tutorial';
 import * as demos from './demos';
 
 > **Upgrading from an older major version?** See the [Upgrade guide](/?t=migrations) for breaking changes and step-by-step migration instructions.
@@ -200,6 +201,19 @@ export const Cap = ({ title, note }) => (
 The `JsonTree` is interactive JSON tree viewer component built with [Mantine's Tree component](https://mantine.dev/core/tree/). Features collapsible nodes, syntax highlighting with type-specific colors, copy-to-clipboard functionality, item count badges, configurable expansion depth, and smooth animations. Perfect for debugging API responses, exploring complex data structures, and developer tools.
 
 <Demo data={demos.configurator} />
+
+## Video tutorial
+
+<Tutorial
+  n={1}
+  id="Y-fVP79Hg4I"
+  title="Show an API response as a JSON tree"
+  summary="Install JsonTree, render an API response with it, then make it searchable, show each value's path and copy any node."
+  version="3.7.6"
+  seconds={74.9}
+  captionsBurnedIn
+  published="2026-11-13"
+/>
 
 ## Editing Values
 
