@@ -1,6 +1,6 @@
 # Mantine Json Tree Component
 
-<img alt="Mantine Json Tree" src="https://github.com/gfazioli/mantine-json-tree/blob/master/logo.jpeg" />
+<img alt="Mantine Json Tree" src="https://mantine-extensions.vercel.app/images/mantine-json-tree.jpeg" />
 
 <div align="center">
   
@@ -140,6 +140,3 @@ Open source thrives when those who benefit can give back—even a small monthly 
 Your help truly matters.
 
 💚 [Become a sponsor](https://github.com/sponsors/gfazioli?o=esc) today and help me keep this project reliable, up‑to‑date, and growing for everyone.
-
----
-https://github.com/user-attachments/assets/ce2b1ba2-51f7-43d5-8477-6d8fee103fa3
