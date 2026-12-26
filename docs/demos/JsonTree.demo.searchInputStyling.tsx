@@ -9,6 +9,11 @@ const data = {
 const code = `
 import { JsonTree } from '@gfazioli/mantine-json-tree';
 
+const data = {
+  user: { id: 'usr_42', name: 'Jamie', role: 'admin' },
+  metadata: { theme: 'dark', notifications: true },
+};
+
 function Demo() {
   return (
     <JsonTree

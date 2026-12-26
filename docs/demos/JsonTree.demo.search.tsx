@@ -22,6 +22,24 @@ const data = {
 const code = `
 import { JsonTree } from '@gfazioli/mantine-json-tree';
 
+const data = {
+  id: 'usr_7k2m9p',
+  email: 'jamie@example.com',
+  name: 'Jamie Chen',
+  role: 'admin',
+  verified: true,
+  created_at: '2026-03-10T23:42:00Z',
+  metadata: {
+    login_count: 142,
+    last_ip: '203.0.113.42',
+    preferences: {
+      theme: 'dark',
+      notifications: true,
+      locale: 'en-US',
+    },
+  },
+};
+
 function Demo() {
   return (
     <JsonTree
