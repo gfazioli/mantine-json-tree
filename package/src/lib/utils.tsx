@@ -796,24 +796,29 @@ export function filterTreeBySearch(
 }
 
 /**
- * Find a node in the tree by its path value.
+ * The node reached by following tree values down from the root, itself
+ * included. One value is not enough: `{ 'a.b' }` and `{ a: { b } }` share it,
+ * while two siblings never do.
  */
-export function findNodeByPath(
+export function findNodeByLineage(
   nodes: JSONTreeNodeData[],
-  targetPath: string
+  values: string[]
 ): JSONTreeNodeData | null {
-  for (const node of nodes) {
-    if (node.value === targetPath) {
-      return node;
-    }
-    if (node.children) {
-      const found = findNodeByPath(node.children as JSONTreeNodeData[], targetPath);
-      if (found) {
-        return found;
-      }
-    }
+  let level = nodes;
+  let found: JSONTreeNodeData | null = null;
+  for (const value of values) {
+    found = level.find((node) => node.value === value) ?? null;
+    level = (found?.children ?? []) as JSONTreeNodeData[];
   }
-  return null;
+  return found;
+}
+
+/** Whether a node with this tree value has children, so that it can open and close */
+export function hasExpandableNode(nodes: JSONTreeNodeData[], value: string): boolean {
+  return nodes.some((node) => {
+    const children = (node.children ?? []) as JSONTreeNodeData[];
+    return children.length > 0 && (node.value === value || hasExpandableNode(children, value));
+  });
 }
 
 /** Whether two addresses are the same, step by step (an index never equals a numeric key) */
@@ -822,7 +827,7 @@ export function sameSegments(a: JsonTreePathSegments | undefined, b: JsonTreePat
 }
 
 /**
- * The node at an address. Unlike `findNodeByPath`, it cannot be fooled by two
+ * The node at an address. Unlike a tree value, it cannot be fooled by two
  * nodes sharing a tree value (`{ 'a.b': … }` and `{ a: { b: … } }`).
  */
 export function findNodeBySegments(
