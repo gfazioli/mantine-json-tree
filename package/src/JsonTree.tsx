@@ -2529,11 +2529,17 @@ export const JsonTree = factory<JsonTreeFactory>((_props) => {
   const showHeader =
     title || (withExpandAll && !allExpanded) || withKeyCountBadge || withCopyAll || withSearch;
 
-  // Alt + ↑ / ↓ moves an array item through its own buttons. Mantine's Tree
-  // stops the arrow keys on the row, so they are caught on the way down.
+  // Mantine's Tree handles its keys on the row, so what is ours is caught on the
+  // way down. Space on a row's button is the button's: the row would cancel the
+  // press and toggle the node instead. Alt + ↑ / ↓ moves an array item through
+  // its own buttons.
   const handleKeyDownCapture = (event: React.KeyboardEvent) => {
-    const action = event.altKey ? MOVE_SHORTCUTS[event.key] : undefined;
     const row = event.target as HTMLElement;
+    if (event.key === ' ' && row.closest?.('[data-json-tree-row] button')) {
+      event.stopPropagation();
+      return;
+    }
+    const action = event.altKey ? MOVE_SHORTCUTS[event.key] : undefined;
     if (!action || row.getAttribute?.('role') !== 'treeitem') {
       return;
     }
