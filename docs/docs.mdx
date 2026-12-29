@@ -314,7 +314,8 @@ When active, the tree filters to show only branches with
 matching keys or values. Direct matches get an amber
 background highlight, and the matching text portion is
 highlighted inline. Parent nodes are preserved for context.
-Clearing the search restores the previous expand state.
+Clearing the search restores the previous expand state. If you control both `searchQuery` and
+`expanded`, emptying the query yourself leaves the expanded nodes to you.
 
 <Demo data={demos.search} />
 
