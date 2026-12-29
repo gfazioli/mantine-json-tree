@@ -2078,6 +2078,40 @@ describe('expansion of the rows off screen', () => {
   });
 });
 
+describe('Space on a button inside a row', () => {
+  afterEach(() => {
+    restoreClipboardAfter?.();
+    restoreClipboardAfter = null;
+  });
+
+  it('presses that button and leaves the node as it is', async () => {
+    const user = userEvent.setup();
+    const { writeText, restore } = stubClipboard();
+    restoreClipboardAfter = restore;
+    const onExpandedChange = jest.fn();
+    const { container } = render(
+      <JsonTree
+        data={{ a: { b: 1 } }}
+        defaultExpanded
+        maxDepth={1}
+        withCopyToClipboard
+        onExpandedChange={onExpandedChange}
+      />
+    );
+    const row = container.querySelector<HTMLElement>('li[data-value="root.a"]')!;
+
+    row.querySelector<HTMLElement>('button[aria-label="Copy"]')!.focus();
+    await user.keyboard(' ');
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(onExpandedChange).not.toHaveBeenCalled();
+
+    row.querySelector<HTMLElement>('button[aria-label="Expand"]')!.focus();
+    await user.keyboard(' ');
+    expect(onExpandedChange.mock.calls).toEqual([[['root', 'root.a']]]);
+    expect(row).toHaveAttribute('aria-expanded', 'true');
+  });
+});
+
 describe('maxDisplayLength', () => {
   const keys = Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`k${i}`, i]));
   const items = Array.from({ length: 7 }, (_, i) => `item-${i}`);
