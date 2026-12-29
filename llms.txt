@@ -2,7 +2,7 @@
 
 > A Mantine extension component that renders interactive JSON trees with syntax highlighting, collapsible nodes, in-place editing of values and structure, copy-to-clipboard, and configurable expansion depth.
 
-- Version: 3.7.11
+- Version: 3.7.12
 - Install: `npm install @gfazioli/mantine-json-tree`
 - Import: `import { JsonTree } from '@gfazioli/mantine-json-tree';`
 - Styles, required once at the root of the application, after `@mantine/core/styles.css`: `import '@gfazioli/mantine-json-tree/styles.css';`
@@ -340,7 +340,8 @@ When active, the tree filters to show only branches with
 matching keys or values. Direct matches get an amber
 background highlight, and the matching text portion is
 highlighted inline. Parent nodes are preserved for context.
-Clearing the search restores the previous expand state.
+Clearing the search restores the previous expand state. If you control both `searchQuery` and
+`expanded`, emptying the query yourself leaves the expanded nodes to you.
 
 ```tsx
 import { JsonTree } from '@gfazioli/mantine-json-tree';
@@ -1375,7 +1376,7 @@ export const data = {
 
 ## Controlled Expand State
 
-Use the `expanded` and `onExpandedChange` props for controlled expand/collapse state. The `onExpand` and `onCollapse` callbacks fire for individual node toggling:
+Use the `expanded` and `onExpandedChange` props for controlled expand/collapse state. The `onExpand` and `onCollapse` callbacks fire for each node toggled, with the mouse or the keyboard. Without `expanded`, `onExpandedChange` only listens and the tree keeps its own state:
 
 ```tsx
 const [expanded, setExpanded] = useState<string[]>([
