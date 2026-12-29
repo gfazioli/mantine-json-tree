@@ -63,7 +63,7 @@ import {
   applyRemap,
   convertToTreeData,
   filterTreeBySearch,
-  findNodeByPath,
+  findNodeByLineage,
   findNodeBySegments,
   formatKey,
   formatValue,
@@ -73,6 +73,7 @@ import {
   getItemCount,
   getTypeLabel,
   getValueType,
+  hasExpandableNode,
   isExpandable,
   limitTreeEntries,
   childTreeValue,
@@ -763,9 +764,6 @@ interface RenderNodeContext {
   copyToClipboardIcon: React.ReactNode;
   expandControlIcon: React.ReactNode;
   collapseControlIcon: React.ReactNode;
-  onExpand?: (path: string) => void;
-  onCollapse?: (path: string) => void;
-  onExpandedChange?: (expanded: string[]) => void;
   /** `allExpanded`: every node is open and none can be collapsed */
   locked?: boolean;
   /** Reveal the next page of a container cut by `maxDisplayLength` */
@@ -888,15 +886,7 @@ function renderJSONNode(
   ctx: RenderNodeContext,
   onNodeClick?: (path: string, value: any) => void
 ) {
-  const {
-    getStyles,
-    copyToClipboardIcon,
-    expandControlIcon,
-    collapseControlIcon,
-    onExpand,
-    onCollapse,
-    onExpandedChange,
-  } = ctx;
+  const { getStyles, copyToClipboardIcon, expandControlIcon, collapseControlIcon } = ctx;
   const jsonNode = node as JSONTreeNodeData;
 
   const {
@@ -1060,22 +1050,7 @@ function renderJSONNode(
 
   const handleToggleExpanded = (e: React.MouseEvent) => {
     e.stopPropagation();
-
-    if (expanded) {
-      onCollapse?.(node.value);
-    } else {
-      onExpand?.(node.value);
-    }
-
-    if (onExpandedChange) {
-      // In controlled mode, derive next state and let parent update via onExpandedChange.
-      // tree.toggleExpanded is not called — the useEffect will sync from the new prop.
-      const newState = { ...tree.expandedState, [node.value]: !expanded };
-      onExpandedChange(Object.keys(newState).filter((k) => newState[k]));
-    } else {
-      // In uncontrolled mode, mutate internal tree state directly
-      tree.toggleExpanded(node.value);
-    }
+    tree.toggleExpanded(node.value);
   };
 
   const wrapWithTooltip = (content: React.ReactElement) =>
@@ -1765,11 +1740,13 @@ export const JsonTree = factory<JsonTreeFactory>((_props) => {
     }
   }, [editorOpen, focusRow]);
 
-  /** Set the expanded nodes: through `onExpandedChange` when controlled, else on the tree */
+  /**
+   * Set the expanded nodes: every change goes through here. A controlled tree
+   * only reports it, and follows when `expanded` comes back changed.
+   */
   const writeExpanded = (next: Record<string, boolean>) => {
-    if (onExpandedChange) {
-      onExpandedChange(Object.keys(next).filter((key) => next[key]));
-    } else {
+    onExpandedChange?.(Object.keys(next).filter((key) => next[key]));
+    if (!controlledExpanded || !onExpandedChange) {
       tree.setExpandedState(next);
     }
   };
@@ -2304,12 +2281,14 @@ export const JsonTree = factory<JsonTreeFactory>((_props) => {
           ? active.closest('[role="treeitem"][data-value]')
           : null) ?? root.querySelector('[role="treeitem"][data-value]');
 
-      const nodePath = focused?.getAttribute('data-value');
-      if (!nodePath) {
-        return;
+      const lineage: string[] = [];
+      let row = focused;
+      while (row && root.contains(row)) {
+        lineage.unshift(row.getAttribute('data-value')!);
+        row = row.parentElement?.closest('[role="treeitem"][data-value]') ?? null;
       }
 
-      const nodeData = findNodeByPath(treeData, nodePath);
+      const nodeData = findNodeByLineage(treeData, lineage);
       if (!nodeData?.nodeData) {
         return;
       }
@@ -2399,43 +2378,24 @@ export const JsonTree = factory<JsonTreeFactory>((_props) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedQuery, searchResults]);
 
-  const handleClearSearch = useCallback(() => {
+  const handleClearSearch = () => {
     setSearchQueryInternal('');
     onSearchChange?.('');
     if (preSearchExpandedRef.current) {
-      if (onExpandedChange) {
-        onExpandedChange(
-          Object.keys(preSearchExpandedRef.current).filter((k) => preSearchExpandedRef.current![k])
-        );
-      } else {
-        tree.setExpandedState(preSearchExpandedRef.current);
-      }
+      writeExpanded(preSearchExpandedRef.current);
       preSearchExpandedRef.current = null;
     }
-  }, [onExpandedChange, onSearchChange, tree]);
+  };
 
-  const handleCloseSearch = useCallback(() => {
+  const handleCloseSearch = () => {
     setSearchOpen(false);
     handleClearSearch();
-  }, [handleClearSearch]);
+  };
 
   // Named handlers for expand/collapse all
-  const handleExpandAll = useCallback(() => {
-    const allState = getTreeExpandedState(treeData, '*');
-    if (onExpandedChange) {
-      onExpandedChange(Object.keys(allState).filter((k: string) => allState[k]));
-    } else {
-      tree.expandAllNodes();
-    }
-  }, [treeData, onExpandedChange, tree]);
+  const handleExpandAll = () => writeExpanded(getTreeExpandedState(treeData, '*'));
 
-  const handleCollapseAll = useCallback(() => {
-    if (onExpandedChange) {
-      onExpandedChange([]);
-    } else {
-      tree.collapseAllNodes();
-    }
-  }, [onExpandedChange, tree]);
+  const handleCollapseAll = () => writeExpanded({});
 
   // Global copy; the button shows the copied state itself
   const handleCopyAll = useCallback(async () => {
@@ -2457,9 +2417,6 @@ export const JsonTree = factory<JsonTreeFactory>((_props) => {
     copyToClipboardIcon,
     expandControlIcon,
     collapseControlIcon,
-    onExpand,
-    onCollapse,
-    onExpandedChange,
     locked: allExpanded,
     onRevealMore: handleRevealMore,
     searchQuery: debouncedQuery || undefined,
@@ -2506,6 +2463,15 @@ export const JsonTree = factory<JsonTreeFactory>((_props) => {
       focusElement(parent);
     }
   };
+  // Every node opened or closed on its own lands here, from its toggle and from
+  // Mantine's key handlers alike. The keys ask for leaves too, hence the guard
+  const setNodeExpanded = (value: string, expanded: boolean) => {
+    if (!hasExpandableNode(displayedTreeData, value)) {
+      return;
+    }
+    (expanded ? onExpand : onCollapse)?.(value);
+    writeExpanded({ ...tree.expandedState, [value]: expanded });
+  };
   const treeController = lockedExpandedState
     ? {
         ...tree,
@@ -2517,7 +2483,12 @@ export const JsonTree = factory<JsonTreeFactory>((_props) => {
         collapseAllNodes: noop,
         setExpandedState: noop,
       }
-    : tree;
+    : {
+        ...tree,
+        expand: (value: string) => setNodeExpanded(value, true),
+        collapse: (value: string) => setNodeExpanded(value, false),
+        toggleExpanded: (value: string) => setNodeExpanded(value, !tree.expandedState[value]),
+      };
 
   const treeComponent = (
     <Tree

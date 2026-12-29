@@ -591,6 +591,62 @@ describe('JsonTree', () => {
       expect(JSON.parse(writeText.mock.calls[0][0])).toEqual({ beta: 'BBB' });
     });
 
+    it.each([
+      ['a dotted key', "[data-value='root']", 'root.a.b', '"FLAT"'],
+      ['the nested path it reads like', "[data-value='root.a']", 'root.a.b', '"NESTED"'],
+    ])('copies %s when the two share a tree value', async (_, parent, value, expected) => {
+      const writeText = mockClipboard();
+      const { container } = render(
+        <JsonTree
+          data={{ 'a.b': 'FLAT', a: { b: 'NESTED' } }}
+          defaultExpanded
+          maxDepth={-1}
+          withCopyToClipboard
+        />
+      );
+
+      const row = container.querySelector<HTMLElement>(
+        `li${parent} > ul > li[data-value="${value}"]`
+      )!;
+      row.focus();
+      fireEvent.keyDown(row, { key: 'c', metaKey: true });
+
+      await waitFor(() => expect(writeText).toHaveBeenCalled());
+      expect(writeText.mock.calls[0][0]).toBe(expected);
+    });
+
+    it('copies a whole array group, an item inside it, and nothing from the entry-limit row', async () => {
+      const writeText = mockClipboard();
+      const { container } = render(
+        <JsonTree
+          data={{ list: [1, 2, 3, 4], a: 1, b: 2 }}
+          defaultExpanded
+          maxDepth={-1}
+          groupArraysAfterLength={2}
+          maxDisplayLength={2}
+          withCopyToClipboard
+        />
+      );
+      const rows = () => Array.from(container.querySelectorAll<HTMLElement>('li[role="treeitem"]'));
+      const copyRow = (row: HTMLElement) => {
+        row.focus();
+        fireEvent.keyDown(row, { key: 'c', ctrlKey: true });
+      };
+
+      const group = rows().find((li) => li.textContent!.startsWith('[2…3]'))!;
+      copyRow(group);
+      await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+      expect(JSON.parse(writeText.mock.calls[0][0])).toEqual([3, 4]);
+
+      copyRow(group.querySelector<HTMLElement>('li[role="treeitem"]')!);
+      await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
+      expect(writeText.mock.calls[1][0]).toBe('3');
+
+      copyRow(rows().at(-1)!);
+      await Promise.resolve();
+      expect(writeText).toHaveBeenCalledTimes(2);
+    });
+
     it('does not hijack copy from a form control inside the component', async () => {
       const writeText = mockClipboard();
       const { container } = render(
@@ -1662,6 +1718,129 @@ describe('allExpanded', () => {
     expect(container.textContent).toContain('"abcdef…"');
     await userEvent.click(getByRole('button', { name: 'show more' }));
     expect(container.textContent).toContain('"abcdefghij"');
+  });
+});
+
+describe('expansion callbacks', () => {
+  const data = { a: { b: { c: 1 } }, leaf: 1 };
+  const rowAt = (container: HTMLElement, value: string) =>
+    container.querySelector<HTMLElement>(`li[role="treeitem"][data-value="${value}"]`)!;
+  const press = (row: HTMLElement, code: string) => {
+    row.focus();
+    fireEvent.keyDown(row, { code, key: code === 'Space' ? ' ' : code });
+  };
+  const toggle = (row: HTMLElement) =>
+    fireEvent.click(row.querySelector('button[class*="expandCollapse"]')!);
+
+  const setup = (props: Partial<React.ComponentProps<typeof JsonTree>> = {}) => {
+    const onExpand = jest.fn();
+    const onCollapse = jest.fn();
+    const onExpandedChange = jest.fn();
+    const { container } = render(
+      <JsonTree
+        data={data}
+        onExpand={onExpand}
+        onCollapse={onCollapse}
+        onExpandedChange={onExpandedChange}
+        {...props}
+      />
+    );
+    return { container, onExpand, onCollapse, onExpandedChange };
+  };
+
+  it.each([
+    ['ArrowRight', 'open', ['root'], ['root', 'root.a']],
+    ['Space', 'open', ['root'], ['root', 'root.a']],
+    ['ArrowLeft', 'close', ['root', 'root.a'], ['root']],
+    ['Space', 'close', ['root', 'root.a'], ['root']],
+  ])(
+    '%s asks a controlled tree to %s a node, and leaves it to the parent',
+    (code, action, expanded, next) => {
+      const { container, onExpand, onCollapse, onExpandedChange } = setup({ expanded });
+      const row = rowAt(container, 'root.a');
+      const before = row.getAttribute('aria-expanded');
+      press(row, code);
+      expect(onExpand.mock.calls).toEqual(action === 'open' ? [['root.a']] : []);
+      expect(onCollapse.mock.calls).toEqual(action === 'close' ? [['root.a']] : []);
+      expect(onExpandedChange.mock.calls).toEqual([[next]]);
+      expect(row).toHaveAttribute('aria-expanded', before);
+    }
+  );
+
+  it('keeps the parent state in step with the keyboard and the mouse', () => {
+    const states: string[][] = [];
+    function Controlled() {
+      const [expanded, setExpanded] = React.useState(['root']);
+      states.push(expanded);
+      return <JsonTree data={data} expanded={expanded} onExpandedChange={setExpanded} />;
+    }
+    const { container } = render(<Controlled />);
+    press(rowAt(container, 'root.a'), 'ArrowRight');
+    expect(states.at(-1)).toEqual(['root', 'root.a']);
+    press(rowAt(container, 'root.a.b'), 'Space');
+    expect(states.at(-1)).toEqual(['root', 'root.a', 'root.a.b']);
+    expect(rowAt(container, 'root.a.b.c')).toBeInTheDocument();
+    toggle(rowAt(container, 'root.a.b'));
+    expect(states.at(-1)).toEqual(['root', 'root.a']);
+    press(rowAt(container, 'root.a'), 'ArrowLeft');
+    expect(states.at(-1)).toEqual(['root']);
+    expect(rowAt(container, 'root.a.b')).toBeNull();
+  });
+
+  it('reports the keyboard on an uncontrolled tree, once per change', () => {
+    const { container, onExpand, onCollapse } = setup({
+      onExpandedChange: undefined,
+      defaultExpanded: true,
+      maxDepth: 1,
+    });
+    press(rowAt(container, 'root.a'), 'ArrowRight');
+    expect(rowAt(container, 'root.a')).toHaveAttribute('aria-expanded', 'true');
+    // the second press walks into the children: nothing changes
+    press(rowAt(container, 'root.a'), 'ArrowRight');
+    expect(document.activeElement).toBe(rowAt(container, 'root.a.b'));
+    press(rowAt(container, 'root.a'), 'ArrowLeft');
+    expect(rowAt(container, 'root.a')).toHaveAttribute('aria-expanded', 'false');
+    expect(onExpand.mock.calls).toEqual([['root.a']]);
+    expect(onCollapse.mock.calls).toEqual([['root.a']]);
+  });
+
+  it('reports nothing for a row with nothing to open', () => {
+    const { container, onExpand, onCollapse, onExpandedChange } = setup({ expanded: ['root'] });
+    press(rowAt(container, 'root.leaf'), 'ArrowRight');
+    press(rowAt(container, 'root.leaf'), 'Space');
+    press(rowAt(container, 'root.leaf'), 'ArrowLeft');
+    expect(document.activeElement).toBe(rowAt(container, 'root'));
+    expect(onExpand).not.toHaveBeenCalled();
+    expect(onCollapse).not.toHaveBeenCalled();
+    expect(onExpandedChange).not.toHaveBeenCalled();
+  });
+
+  it('opens and closes on its own when onExpandedChange comes without expanded', () => {
+    const { container, onExpandedChange } = setup({
+      defaultExpanded: true,
+      maxDepth: 1,
+      withExpandAll: true,
+    });
+    toggle(rowAt(container, 'root.a'));
+    expect(onExpandedChange).toHaveBeenLastCalledWith(['root', 'root.a']);
+    expect(rowAt(container, 'root.a')).toHaveAttribute('aria-expanded', 'true');
+    press(rowAt(container, 'root.a'), 'ArrowLeft');
+    expect(onExpandedChange).toHaveBeenLastCalledWith(['root']);
+    expect(rowAt(container, 'root.a')).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(container.querySelector('button[aria-label="Expand all"]')!);
+    expect(rowAt(container, 'root.a.b.c')).toBeInTheDocument();
+    fireEvent.click(container.querySelector('button[aria-label="Collapse all"]')!);
+    expect(onExpandedChange).toHaveBeenLastCalledWith([]);
+    expect(rowAt(container, 'root')).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('still opens nodes when expanded comes without onExpandedChange', () => {
+    const { container, onExpand } = setup({ expanded: ['root'], onExpandedChange: undefined });
+    press(rowAt(container, 'root.a'), 'ArrowRight');
+    expect(rowAt(container, 'root.a')).toHaveAttribute('aria-expanded', 'true');
+    toggle(rowAt(container, 'root.a.b'));
+    expect(rowAt(container, 'root.a.b.c')).toBeInTheDocument();
+    expect(onExpand.mock.calls).toEqual([['root.a'], ['root.a.b']]);
   });
 });
 

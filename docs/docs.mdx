@@ -524,7 +524,7 @@ Use the `maxHeight` prop to limit the tree height and enable scrolling. This is 
 
 ## Controlled Expand State
 
-Use the `expanded` and `onExpandedChange` props for controlled expand/collapse state. The `onExpand` and `onCollapse` callbacks fire for individual node toggling:
+Use the `expanded` and `onExpandedChange` props for controlled expand/collapse state. The `onExpand` and `onCollapse` callbacks fire for each node toggled, with the mouse or the keyboard. Without `expanded`, `onExpandedChange` only listens and the tree keeps its own state:
 
 ```tsx
 const [expanded, setExpanded] = useState<string[]>([
