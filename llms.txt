@@ -69,7 +69,7 @@ Since version 9.7, Mantine ships a first-party [JsonViewer](https://mantine.dev/
 | **In-place editing**: Strings, numbers and booleans, with validation and an immutable onChange | Yes | No |
 | **Structural editing**: Rename keys, add and remove keys and items, reorder an array — expanded nodes and focus follow every change | Yes | No |
 | **Search**: Filter keys and values, with highlighted matches and the matching branches expanded | Yes | No |
-| **JavaScript values as they are**: Date, RegExp, Map, Set, BigInt, Symbol, NaN, Infinity, functions and React elements — core shows what JSON.stringify would: a Date as its ISO string, a Map or a Set as an empty object | Yes | No |
+| **JavaScript values as they are**: Date, RegExp, Map, Set, functions and React elements, shown as what they are — core shows a Date as a quoted string, a RegExp, a Map or a Set as an empty object, a function as its source and an element as its internal fields. Both print BigInt, Symbol, NaN and Infinity | Yes | No |
 | **Header**: Title, key count badge and a sticky header with its toolbar | Yes | No |
 | **Indent guides**: Colored vertical lines for each nesting level | Yes | No |
 | **Path tooltip**: The full path of a node on hover | Yes | No |
@@ -85,12 +85,12 @@ Since version 9.7, Mantine ships a first-party [JsonViewer](https://mantine.dev/
 | **Quote style**: withQuotes and withKeyQuotes in both, with the same defaults | Yes | Yes |
 | **Indentation width**: indentWidth in both: 32px per level by default here, 16px in core | Yes | Yes |
 | **Root label**: rootName names the root, or false hides it. The root is named 'root' by default here, unnamed in core | Yes | Yes |
-| **Translatable labels**: labels replaces the built-in strings — buttons, toggles, type badges, editor names and messages — and names every icon button for screen readers; core takes copy, copied, expand all and collapse all | Yes | Yes |
+| **Translatable labels**: Both: copy, copied, copy all, expand all, collapse all, show more, show less and the hidden-entries row — one labels object here, one prop each in core. Only here: the type badges, the node toggles, the search and the editor's names and messages (labels, plus searchPlaceholder). Only in core: the item counts (sizeLabel; here they are plain numbers) | Yes | Yes |
 | **Diff highlighting**: JsonTree: a highlightNode callback with added, removed and changed — core: a highlightItems map with added and removed | Yes | Yes |
 | **Circular references**: Both mark a value that points back at an ancestor as [Circular] | Yes | Yes |
 | **Line numbers and controlled expansion**: Both: line numbers, and the expanded nodes as controlled state | Yes | Yes |
 
-**When to use which.** Reach for `JsonViewer` for a light, read-only view of JSON that came over the wire, especially if you already use `@mantine/code-highlight`. Reach for `JsonTree` when the data is a live JavaScript value — Dates, Maps, Sets, functions, circular graphs — when you need to search it, or to edit it in place, values and structure alike, or when the tree is a tool of its own, with a title, a sticky toolbar and indent guides.
+**When to use which.** Reach for `JsonViewer` for a light, read-only view of JSON that came over the wire, especially if you already use `@mantine/code-highlight`. Reach for `JsonTree` when the data is a live JavaScript value — Dates, Maps, Sets, functions — when you need to search it, or to edit it in place, values and structure alike, or when the tree is a tool of its own, with a title, a sticky toolbar and indent guides.
 
 ## Usage
 
