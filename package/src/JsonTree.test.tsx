@@ -1844,6 +1844,240 @@ describe('expansion callbacks', () => {
   });
 });
 
+describe('expansion of the rows off screen', () => {
+  // six containers, two entries shown at a time
+  const data = Object.fromEntries('abcdef'.split('').map((key) => [key, { in: { x: 1 } }]));
+  const everyPath = ['root', ...Object.keys(data).flatMap((k) => [`root.${k}`, `root.${k}.in`])];
+  const rowAt = (container: HTMLElement, value: string) =>
+    container.querySelector<HTMLElement>(`li[role="treeitem"][data-value="${value}"]`);
+  const button = (container: HTMLElement, name: string) =>
+    container.querySelector<HTMLElement>(`button[aria-label="${name}"]`)!;
+  const reveal = (container: HTMLElement) =>
+    fireEvent.click(container.querySelector('[data-json-tree-action="reveal"]')!);
+
+  function Controlled({ onState }: { onState: (state: string[]) => void }) {
+    const [expanded, setExpanded] = React.useState(everyPath);
+    onState(expanded);
+    return (
+      <JsonTree
+        data={data}
+        maxDisplayLength={2}
+        withSearch
+        expanded={expanded}
+        onExpandedChange={setExpanded}
+      />
+    );
+  }
+
+  it('keeps the paths a controlled tree is given, whatever the entry limit shows', () => {
+    let state: string[] = [];
+    const { container } = render(<Controlled onState={(next) => (state = next)} />);
+    reveal(container);
+    reveal(container);
+    expect(rowAt(container, 'root.f')).toHaveAttribute('aria-expanded', 'true');
+
+    const row = rowAt(container, 'root.a')!;
+    row.focus();
+    fireEvent.keyDown(row, { code: 'ArrowLeft', key: 'ArrowLeft' });
+    expect(new Set(state)).toEqual(new Set(everyPath.filter((path) => path !== 'root.a')));
+  });
+
+  it('opens every page after expand all', () => {
+    const { container } = render(<JsonTree data={data} maxDisplayLength={2} withExpandAll />);
+    fireEvent.click(button(container, 'Expand all'));
+    reveal(container);
+    reveal(container);
+    expect(rowAt(container, 'root.d.in.x')).toBeInTheDocument();
+    expect(rowAt(container, 'root.f.in.x')).toBeInTheDocument();
+  });
+
+  /** The same tree, with other props once "next" is pressed (`rerender` would mount a new one) */
+  function Steps({ first, then }: Record<'first' | 'then', React.ComponentProps<typeof JsonTree>>) {
+    const [props, setProps] = React.useState(first);
+    return (
+      <>
+        <button type="button" aria-label="next" onClick={() => setProps(then)} />
+        <JsonTree {...props} />
+      </>
+    );
+  }
+
+  it('forgets a node that leaves the data', () => {
+    const onExpandedChange = jest.fn();
+    const props = { defaultExpanded: true, maxDepth: -1, onExpandedChange };
+    const { container } = render(
+      <Steps
+        first={{ ...props, data: { a: { x: 1 }, b: { y: 1 } } }}
+        then={{ ...props, data: { b: { y: 1 } } }}
+      />
+    );
+    fireEvent.click(button(container, 'next'));
+    expect(rowAt(container, 'root.a')).toBeNull();
+    fireEvent.click(rowAt(container, 'root.b')!.querySelector('button[class*="expandCollapse"]')!);
+    expect(onExpandedChange).toHaveBeenLastCalledWith(['root', 'root.b.y']);
+  });
+
+  const searchable = { a: { deep: 'needle' }, b: { x: 1 } };
+  /** A tree with the match closed; `controlled` gives `expanded` and `searchQuery` to a parent */
+  function Searched({ controlled }: { controlled: boolean }) {
+    const [expanded, setExpanded] = React.useState(['root']);
+    const [query, setQuery] = React.useState('');
+    return (
+      <>
+        <button type="button" aria-label="empty the query" onClick={() => setQuery('')} />
+        <JsonTree
+          data={searchable}
+          withSearch
+          defaultExpanded
+          maxDepth={1}
+          {...(controlled && {
+            expanded,
+            onExpandedChange: setExpanded,
+            searchQuery: query,
+            onSearchChange: setQuery,
+          })}
+        />
+      </>
+    );
+  }
+  const search = async (controlled: boolean) => {
+    const user = userEvent.setup();
+    const { container } = render(<Searched controlled={controlled} />);
+    await user.click(button(container, 'Search'));
+    const input = container.querySelector<HTMLElement>('input')!;
+    const find = async () => {
+      await user.type(input, 'needle');
+      await waitFor(() => expect(rowAt(container, 'root.b')).toBeNull());
+      await waitFor(() =>
+        expect(rowAt(container, 'root.a')).toHaveAttribute('aria-expanded', 'true')
+      );
+    };
+    await find();
+    return { user, container, input, find };
+  };
+
+  it.each([
+    ['the text is deleted', false],
+    ['the text is deleted', true],
+    ['the clear button is pressed', false],
+    ['the clear button is pressed', true],
+  ])(
+    'goes back to what was open before a search when %s (controlled: %s)',
+    async (how, controlled) => {
+      const { user, container, input } = await search(controlled);
+      if (how === 'the text is deleted') {
+        await user.clear(input);
+      } else {
+        await user.click(button(container, 'Clear search'));
+      }
+      await waitFor(() => expect(rowAt(container, 'root.b')).toBeInTheDocument());
+      await waitFor(() =>
+        expect(rowAt(container, 'root.a')).toHaveAttribute('aria-expanded', 'false')
+      );
+    }
+  );
+
+  it.each([false, true])(
+    'opens the matches of a text deleted and typed again at once (controlled: %s)',
+    async (controlled) => {
+      const { user, container, input } = await search(controlled);
+      await user.clear(input);
+      await user.type(input, 'needle');
+      await waitFor(() =>
+        expect(rowAt(container, 'root.a')).toHaveAttribute('aria-expanded', 'true')
+      );
+      expect(rowAt(container, 'root.b')).toBeNull();
+    }
+  );
+
+  it('forgets what was open before a search its parent ended', async () => {
+    const { user, container, input, find } = await search(true);
+    await user.click(button(container, 'empty the query'));
+    await waitFor(() => expect(rowAt(container, 'root.b')).toBeInTheDocument());
+    fireEvent.click(rowAt(container, 'root.b')!.querySelector('button[class*="expandCollapse"]')!);
+    await find();
+    await user.clear(input);
+    await waitFor(() =>
+      expect(rowAt(container, 'root.b')).toHaveAttribute('aria-expanded', 'true')
+    );
+  });
+
+  it('keeps the paths a controlled tree is given while it is locked open', () => {
+    const props = { data, maxDisplayLength: 2, expanded: everyPath, onExpandedChange: jest.fn() };
+    const { container } = render(<Steps first={{ ...props, allExpanded: true }} then={props} />);
+    reveal(container);
+    fireEvent.click(button(container, 'next'));
+    reveal(container);
+    expect(rowAt(container, 'root.f')).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('leaves alone a parent that ends the search and sets expanded at once', async () => {
+    const user = userEvent.setup();
+    const tree = { users: { ada: { id: 1 } }, settings: { x: 1 } };
+    let state: string[] = [];
+    function Jump() {
+      const [query, setQuery] = React.useState('');
+      const [expanded, setExpanded] = React.useState(['root', 'root.settings']);
+      state = expanded;
+      const jump = () => {
+        setQuery('');
+        setExpanded(['root', 'root.users', 'root.users.ada']);
+      };
+      return (
+        <>
+          <button type="button" onClick={() => setQuery('ada')}>
+            find
+          </button>
+          <button type="button" onClick={jump}>
+            jump
+          </button>
+          <JsonTree
+            data={tree}
+            withSearch
+            searchDebounce={20}
+            searchQuery={query}
+            onSearchChange={setQuery}
+            expanded={expanded}
+            onExpandedChange={setExpanded}
+          />
+        </>
+      );
+    }
+    const { container, getByText } = render(<Jump />);
+    await user.click(getByText('find'));
+    await waitFor(() => expect(rowAt(container, 'root.settings')).toBeNull());
+    await user.click(getByText('jump'));
+    await waitFor(() => expect(rowAt(container, 'root.settings')).toBeInTheDocument());
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(state).toEqual(['root', 'root.users', 'root.users.ada']);
+  });
+
+  it('reports a search once, even with data rebuilt on every render', async () => {
+    const user = userEvent.setup();
+    const reports: string[][] = [];
+    function Inline() {
+      const [, setExpanded] = React.useState<string[]>([]);
+      return (
+        <JsonTree
+          data={{ a: { deep: 'needle' }, b: 1 }}
+          withSearch
+          searchDebounce={20}
+          onExpandedChange={(next) => {
+            reports.push(next);
+            setExpanded(next);
+          }}
+        />
+      );
+    }
+    const { container } = render(<Inline />);
+    await user.click(button(container, 'Search'));
+    await user.type(container.querySelector('input')!, 'needle');
+    await waitFor(() => expect(rowAt(container, 'root.a.deep')).toBeInTheDocument());
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(reports).toHaveLength(1);
+  });
+});
+
 describe('maxDisplayLength', () => {
   const keys = Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`k${i}`, i]));
   const items = Array.from({ length: 7 }, (_, i) => `item-${i}`);

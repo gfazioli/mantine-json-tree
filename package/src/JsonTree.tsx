@@ -2312,7 +2312,9 @@ export const JsonTree = factory<JsonTreeFactory>((_props) => {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQueryInternal, setSearchQueryInternal] = useState('');
   const activeSearchQuery = controlledSearchQuery ?? searchQueryInternal ?? '';
-  const [debouncedQuery] = useDebouncedValue(activeSearchQuery, searchDebounce ?? 300);
+  const [settledQuery] = useDebouncedValue(activeSearchQuery, searchDebounce ?? 300);
+  // An emptied text ends the search at once: typed again, it is a new one
+  const debouncedQuery = activeSearchQuery && settledQuery;
 
   // Save pre-search expanded state for restore
   const preSearchExpandedRef = useRef<Record<string, boolean> | null>(null);
@@ -2360,12 +2362,29 @@ export const JsonTree = factory<JsonTreeFactory>((_props) => {
     [displayLimit]
   );
 
+  /** Back to what was open before the search, if it opened anything */
+  const restorePreSearchExpanded = () => {
+    if (preSearchExpandedRef.current) {
+      writeExpanded(preSearchExpandedRef.current);
+      preSearchExpandedRef.current = null;
+    }
+  };
+
   // Auto-expand to show search results
   useEffect(() => {
     if (allExpanded) {
       return;
     }
-    if (debouncedQuery && searchResults.expandedPaths.length > 0) {
+    if (!debouncedQuery) {
+      // `searchQuery` was emptied from outside. Whoever did it and controls
+      // `expanded` has said what is open: only a tree left alone goes back
+      if (!controlledExpanded) {
+        restorePreSearchExpanded();
+      }
+      preSearchExpandedRef.current = null;
+      return;
+    }
+    if (searchResults.expandedPaths.length > 0) {
       if (!preSearchExpandedRef.current) {
         preSearchExpandedRef.current = { ...tree.expandedState };
       }
@@ -2375,16 +2394,15 @@ export const JsonTree = factory<JsonTreeFactory>((_props) => {
       });
       writeExpanded(newState);
     }
+    // The paths, not the results: data rebuilt on every render gives new results
+    // each time, and a parent that keeps the state would be called forever
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debouncedQuery, searchResults]);
+  }, [debouncedQuery, searchResults.expandedPaths.join('\n')]);
 
   const handleClearSearch = () => {
     setSearchQueryInternal('');
     onSearchChange?.('');
-    if (preSearchExpandedRef.current) {
-      writeExpanded(preSearchExpandedRef.current);
-      preSearchExpandedRef.current = null;
-    }
+    restorePreSearchExpanded();
   };
 
   const handleCloseSearch = () => {
@@ -2472,9 +2490,17 @@ export const JsonTree = factory<JsonTreeFactory>((_props) => {
     (expanded ? onExpand : onCollapse)?.(value);
     writeExpanded({ ...tree.expandedState, [value]: expanded });
   };
+  // Mantine forgets the nodes missing from the rows it is given, which a search
+  // or the entry limit only hide. A controlled tree forgets none
+  const initialize = () => {
+    if (!controlledExpanded) {
+      tree.initialize(treeData);
+    }
+  };
   const treeController = lockedExpandedState
     ? {
         ...tree,
+        initialize,
         expandedState: lockedExpandedState,
         expand: noop,
         collapse: focusParentRow,
@@ -2485,6 +2511,7 @@ export const JsonTree = factory<JsonTreeFactory>((_props) => {
       }
     : {
         ...tree,
+        initialize,
         expand: (value: string) => setNodeExpanded(value, true),
         collapse: (value: string) => setNodeExpanded(value, false),
         toggleExpanded: (value: string) => setNodeExpanded(value, !tree.expandedState[value]),
@@ -2631,6 +2658,9 @@ export const JsonTree = factory<JsonTreeFactory>((_props) => {
                   const val = e.currentTarget.value;
                   setSearchQueryInternal(val);
                   onSearchChange?.(val);
+                  if (!val) {
+                    restorePreSearchExpanded();
+                  }
                 }}
               />
             </Box>
